@@ -1,0 +1,17 @@
+{
+  "name": "skyrim-clone",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "sandcastle": "tsx .sandcastle/main.mts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.11.0",
+  "devDependencies": {
+    "@ai-hero/sandcastle": "^0.5.10",
+    "tsx": "^4.21.0"
+  }
+}
