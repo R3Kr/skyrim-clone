@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "sandcastle": "tsx .sandcastle/main.mts"
+    "sandcastle": "tsx .sandcastle/main.mts",
+    "typecheck": "cargo check",
+    "test": "cargo test"
   },
   "keywords": [],
   "author": "",

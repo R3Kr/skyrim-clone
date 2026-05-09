@@ -5,7 +5,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
-use crate::world::{ExteriorCellContent, PLAYER_START_SPAWN_ID};
+use crate::world::{EXTERIOR_CELL_ID, PLAYER_START_SPAWN_ID, SliceCellContent};
 
 pub struct PlayerPlugin;
 
@@ -121,21 +121,24 @@ pub fn clamp_to_traversal_bounds(position: Vec3, settings: ControllerSettings) -
     )
 }
 
-fn spawn_player(mut commands: Commands, exterior_cell: Res<ExteriorCellContent>) {
-    let spawn = exterior_cell
+fn spawn_player(mut commands: Commands, cells: Res<SliceCellContent>) {
+    let exterior_cell = cells
         .0
+        .cell(EXTERIOR_CELL_ID)
+        .expect("validated slice content must include the exterior cell");
+    let spawn = exterior_cell
         .spawn_point(PLAYER_START_SPAWN_ID)
         .expect("validated exterior cell must include the player spawn");
     let settings = ControllerSettings {
         min_bounds: Vec3::new(
-            exterior_cell.0.bounds_min[0] + 0.8,
-            exterior_cell.0.bounds_min[1] + 1.0,
-            exterior_cell.0.bounds_min[2] + 0.8,
+            exterior_cell.bounds_min[0] + 0.8,
+            exterior_cell.bounds_min[1] + 1.0,
+            exterior_cell.bounds_min[2] + 0.8,
         ),
         max_bounds: Vec3::new(
-            exterior_cell.0.bounds_max[0] - 0.8,
-            exterior_cell.0.bounds_max[1],
-            exterior_cell.0.bounds_max[2] - 0.8,
+            exterior_cell.bounds_max[0] - 0.8,
+            exterior_cell.bounds_max[1],
+            exterior_cell.bounds_max[2] - 0.8,
         ),
         ..default()
     };

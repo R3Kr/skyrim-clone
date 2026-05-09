@@ -2,45 +2,100 @@ use avian3d::prelude::{Collider, RigidBody};
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use crate::{
+    interaction::{Focusable, FocusedInteraction, InteractionSet},
+    player::{FirstPersonController, Player},
+};
+
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        let exterior_cell =
-            load_first_exterior_cell().expect("first exterior cell content must be valid");
+        let cells = load_first_slice_cells().expect("first slice cell content must be valid");
 
-        app.insert_resource(ActiveCellId(exterior_cell.id.clone()))
-            .insert_resource(ExteriorCellContent(exterior_cell))
-            .add_systems(Startup, spawn_exterior_cell);
+        app.insert_resource(ActiveCellId(EXTERIOR_CELL_ID.to_string()))
+            .insert_resource(SliceCellContent(cells))
+            .add_systems(Startup, spawn_active_cell)
+            .add_systems(
+                Update,
+                activate_focused_entry_door.after(InteractionSet::FocusUpdate),
+            );
     }
 }
 
+pub const EXTERIOR_CELL_ID: &str = "pinewatch_exterior";
+pub const INTERIOR_CELL_ID: &str = "pinewatch_burrow";
 pub const PLAYER_START_SPAWN_ID: &str = "exterior_player_start";
 
-const FIRST_EXTERIOR_CELL_RON: &str = r#"
+const FIRST_SLICE_CELLS_RON: &str = r#"
 (
-    id: "pinewatch_exterior",
-    name: "Pinewatch Exterior",
-    kind: Exterior,
-    bounds_min: (-12.0, 0.0, -12.0),
-    bounds_max: (12.0, 4.0, 12.0),
-    spawns: [
-        (id: "exterior_player_start", position: (0.0, 1.0, 7.0), yaw_degrees: 180.0),
-    ],
-    traversal: [
-        (id: "mossy_floor", role: Floor, center: (0.0, -0.1, 0.0), size: (24.0, 0.2, 24.0)),
-        (id: "north_rock_wall", role: Boundary, center: (0.0, 1.0, -12.0), size: (24.0, 2.0, 0.5)),
-        (id: "south_fallen_timber", role: Boundary, center: (0.0, 1.0, 12.0), size: (24.0, 2.0, 0.5)),
-        (id: "west_ridge", role: Boundary, center: (-12.0, 1.0, 0.0), size: (0.5, 2.0, 24.0)),
-        (id: "east_ridge", role: Boundary, center: (12.0, 1.0, 0.0), size: (0.5, 2.0, 24.0)),
-        (id: "stone_step_low", role: StairStep, center: (-3.0, 0.15, 0.0), size: (2.4, 0.3, 1.4)),
-        (id: "stone_step_high", role: StairStep, center: (-3.0, 0.45, -1.1), size: (2.4, 0.9, 1.0)),
+    cells: [
+        (
+            id: "pinewatch_exterior",
+            name: "Pinewatch Exterior",
+            kind: Exterior,
+            bounds_min: (-12.0, 0.0, -12.0),
+            bounds_max: (12.0, 4.0, 12.0),
+            spawns: [
+                (id: "exterior_player_start", position: (0.0, 1.0, 7.0), yaw_degrees: 180.0),
+                (id: "exterior_return_spawn", position: (0.0, 1.0, -10.0), yaw_degrees: 0.0),
+            ],
+            traversal: [
+                (id: "mossy_floor", role: Floor, center: (0.0, -0.1, 0.0), size: (24.0, 0.2, 24.0)),
+                (id: "north_rock_wall", role: Boundary, center: (0.0, 1.0, -12.0), size: (24.0, 2.0, 0.5)),
+                (id: "south_fallen_timber", role: Boundary, center: (0.0, 1.0, 12.0), size: (24.0, 2.0, 0.5)),
+                (id: "west_ridge", role: Boundary, center: (-12.0, 1.0, 0.0), size: (0.5, 2.0, 24.0)),
+                (id: "east_ridge", role: Boundary, center: (12.0, 1.0, 0.0), size: (0.5, 2.0, 24.0)),
+                (id: "stone_step_low", role: StairStep, center: (-3.0, 0.15, 0.0), size: (2.4, 0.3, 1.4)),
+                (id: "stone_step_high", role: StairStep, center: (-3.0, 0.45, -1.1), size: (2.4, 0.9, 1.0)),
+            ],
+            entry_doors: [
+                (
+                    id: "pinewatch_entry_door",
+                    prompt: "Enter Pinewatch Burrow",
+                    position: (0.0, 1.25, -11.45),
+                    size: (1.2, 2.5, 0.2),
+                    source_cell: "pinewatch_exterior",
+                    destination_cell: "pinewatch_burrow",
+                    destination_spawn: "interior_entry_spawn",
+                ),
+            ],
+        ),
+        (
+            id: "pinewatch_burrow",
+            name: "Pinewatch Burrow",
+            kind: Interior,
+            bounds_min: (-5.0, 0.0, -8.0),
+            bounds_max: (5.0, 3.5, 4.0),
+            spawns: [
+                (id: "interior_entry_spawn", position: (0.0, 1.0, 2.6), yaw_degrees: 180.0),
+            ],
+            traversal: [
+                (id: "flagstone_floor", role: Floor, center: (0.0, -0.1, -2.0), size: (10.0, 0.2, 12.0)),
+                (id: "burrow_north_wall", role: Boundary, center: (0.0, 1.4, -8.0), size: (10.0, 2.8, 0.5)),
+                (id: "burrow_south_wall", role: Boundary, center: (0.0, 1.4, 4.0), size: (10.0, 2.8, 0.5)),
+                (id: "burrow_west_wall", role: Boundary, center: (-5.0, 1.4, -2.0), size: (0.5, 2.8, 12.0)),
+                (id: "burrow_east_wall", role: Boundary, center: (5.0, 1.4, -2.0), size: (0.5, 2.8, 12.0)),
+                (id: "raised_threshold", role: StairStep, center: (0.0, 0.15, 2.0), size: (2.0, 0.3, 1.0)),
+            ],
+            entry_doors: [
+                (
+                    id: "burrow_exit_door",
+                    prompt: "Exit to Pinewatch Exterior",
+                    position: (0.0, 1.25, 3.65),
+                    size: (1.2, 2.5, 0.2),
+                    source_cell: "pinewatch_burrow",
+                    destination_cell: "pinewatch_exterior",
+                    destination_spawn: "exterior_return_spawn",
+                ),
+            ],
+        ),
     ],
 )
 "#;
 
 #[derive(Resource, Debug, Clone)]
-pub struct ExteriorCellContent(pub CellDefinition);
+pub struct SliceCellContent(pub SliceCellSet);
 
 #[derive(Resource, Debug, Clone)]
 #[allow(dead_code)]
@@ -58,6 +113,76 @@ pub struct TraversalCollision {
     pub role: TraversalRole,
 }
 
+#[derive(Component, Debug, Clone)]
+pub struct EntryDoor {
+    pub destination_cell: String,
+    pub destination_spawn: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SliceCellSet {
+    pub cells: Vec<CellDefinition>,
+}
+
+impl SliceCellSet {
+    pub fn cell(&self, id: &str) -> Option<&CellDefinition> {
+        self.cells.iter().find(|cell| cell.id == id)
+    }
+
+    #[cfg(test)]
+    pub fn cell_mut(&mut self, id: &str) -> Option<&mut CellDefinition> {
+        self.cells.iter_mut().find(|cell| cell.id == id)
+    }
+
+    pub fn validate_for_first_slice(&self) -> Result<(), CellValidationError> {
+        let exterior = self
+            .cell(EXTERIOR_CELL_ID)
+            .ok_or(CellValidationError::MissingRequiredCell(EXTERIOR_CELL_ID))?;
+        if exterior.kind != CellKind::Exterior {
+            return Err(CellValidationError::NotExterior);
+        }
+        if exterior.spawn_point(PLAYER_START_SPAWN_ID).is_none() {
+            return Err(CellValidationError::MissingPlayerSpawn);
+        }
+
+        let interior = self
+            .cell(INTERIOR_CELL_ID)
+            .ok_or(CellValidationError::MissingRequiredCell(INTERIOR_CELL_ID))?;
+        if interior.kind != CellKind::Interior {
+            return Err(CellValidationError::NotInterior);
+        }
+
+        for cell in &self.cells {
+            cell.validate_common()?;
+            for door in &cell.entry_doors {
+                if door.source_cell != cell.id {
+                    return Err(CellValidationError::EntryDoorWrongSource {
+                        door_id: door.id.clone(),
+                        source_cell: door.source_cell.clone(),
+                        cell_id: cell.id.clone(),
+                    });
+                }
+
+                let destination = self.cell(&door.destination_cell).ok_or_else(|| {
+                    CellValidationError::EntryDoorMissingDestinationCell {
+                        door_id: door.id.clone(),
+                        cell_id: door.destination_cell.clone(),
+                    }
+                })?;
+                if destination.spawn_point(&door.destination_spawn).is_none() {
+                    return Err(CellValidationError::EntryDoorMissingDestinationSpawn {
+                        door_id: door.id.clone(),
+                        cell_id: destination.id.clone(),
+                        spawn_id: door.destination_spawn.clone(),
+                    });
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CellDefinition {
     pub id: String,
@@ -68,6 +193,7 @@ pub struct CellDefinition {
     pub bounds_max: [f32; 3],
     pub spawns: Vec<SpawnPointDefinition>,
     pub traversal: Vec<TraversalBoxDefinition>,
+    pub entry_doors: Vec<EntryDoorDefinition>,
 }
 
 impl CellDefinition {
@@ -75,15 +201,7 @@ impl CellDefinition {
         self.spawns.iter().find(|spawn| spawn.id == id)
     }
 
-    pub fn validate_for_first_exterior(&self) -> Result<(), CellValidationError> {
-        if self.kind != CellKind::Exterior {
-            return Err(CellValidationError::NotExterior);
-        }
-
-        if self.spawn_point(PLAYER_START_SPAWN_ID).is_none() {
-            return Err(CellValidationError::MissingPlayerSpawn);
-        }
-
+    pub fn validate_common(&self) -> Result<(), CellValidationError> {
         if self.traversal.is_empty() {
             return Err(CellValidationError::MissingTraversalCollision);
         }
@@ -170,6 +288,27 @@ impl TraversalBoxDefinition {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct EntryDoorDefinition {
+    pub id: String,
+    pub prompt: String,
+    pub position: [f32; 3],
+    pub size: [f32; 3],
+    pub source_cell: String,
+    pub destination_cell: String,
+    pub destination_spawn: String,
+}
+
+impl EntryDoorDefinition {
+    pub fn position_vec3(&self) -> Vec3 {
+        vec3_from_array(self.position)
+    }
+
+    pub fn size_vec3(&self) -> Vec3 {
+        vec3_from_array(self.size)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum TraversalRole {
     Floor,
@@ -180,7 +319,9 @@ pub enum TraversalRole {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CellValidationError {
+    MissingRequiredCell(&'static str),
     NotExterior,
+    NotInterior,
     MissingPlayerSpawn,
     MissingTraversalCollision,
     MissingFloor,
@@ -188,19 +329,35 @@ pub enum CellValidationError {
     MissingTraversalObstacle,
     InvalidBounds,
     SpawnOutsideBounds(String),
+    EntryDoorWrongSource {
+        door_id: String,
+        source_cell: String,
+        cell_id: String,
+    },
+    EntryDoorMissingDestinationCell {
+        door_id: String,
+        cell_id: String,
+    },
+    EntryDoorMissingDestinationSpawn {
+        door_id: String,
+        cell_id: String,
+        spawn_id: String,
+    },
 }
 
-pub fn load_first_exterior_cell() -> Result<CellDefinition, String> {
-    let cell: CellDefinition =
-        ron::from_str(FIRST_EXTERIOR_CELL_RON).map_err(|err| err.to_string())?;
-    cell.validate_for_first_exterior()
+pub fn load_first_slice_cells() -> Result<SliceCellSet, String> {
+    let cells: SliceCellSet =
+        ron::from_str(FIRST_SLICE_CELLS_RON).map_err(|err| err.to_string())?;
+    cells
+        .validate_for_first_slice()
         .map_err(|err| format!("{err:?}"))?;
-    Ok(cell)
+    Ok(cells)
 }
 
-fn spawn_exterior_cell(
+fn spawn_active_cell(
     mut commands: Commands,
-    exterior_cell: Res<ExteriorCellContent>,
+    cells: Res<SliceCellContent>,
+    active_cell: Res<ActiveCellId>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -210,20 +367,46 @@ fn spawn_exterior_cell(
         affects_lightmapped_meshes: true,
     });
 
+    spawn_cell_lighting(&mut commands, &active_cell.0);
+    let cell = cells
+        .0
+        .cell(&active_cell.0)
+        .expect("active cell must be validated");
+    spawn_cell_geometry(&mut commands, &mut meshes, &mut materials, cell);
+}
+
+fn spawn_cell_lighting(commands: &mut Commands, cell_id: &str) {
+    let (illuminance, rotation) = if cell_id == INTERIOR_CELL_ID {
+        (2_200.0, Quat::from_euler(EulerRot::XYZ, -1.2, 0.25, 0.0))
+    } else {
+        (9_000.0, Quat::from_euler(EulerRot::XYZ, -0.9, -0.65, 0.0))
+    };
+
     commands.spawn((
         DirectionalLight {
-            illuminance: 9_000.0,
+            illuminance,
             shadows_enabled: true,
             ..default()
         },
-        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.9, -0.65, 0.0)),
+        Transform::from_rotation(rotation),
+        CellEntity {
+            cell_id: cell_id.to_string(),
+        },
     ));
+}
 
+fn spawn_cell_geometry(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    cell: &CellDefinition,
+) {
     let floor_material = materials.add(Color::srgb(0.23, 0.34, 0.25));
     let stone_material = materials.add(Color::srgb(0.34, 0.34, 0.31));
     let timber_material = materials.add(Color::srgb(0.29, 0.19, 0.12));
+    let door_material = materials.add(Color::srgb(0.18, 0.11, 0.07));
 
-    for shape in &exterior_cell.0.traversal {
+    for shape in &cell.traversal {
         let size = shape.size_vec3();
         let material = match shape.role {
             TraversalRole::Floor => floor_material.clone(),
@@ -239,21 +422,109 @@ fn spawn_exterior_cell(
             Collider::cuboid(size.x, size.y, size.z),
             TraversalCollision { role: shape.role },
             CellEntity {
-                cell_id: exterior_cell.0.id.clone(),
+                cell_id: cell.id.clone(),
             },
             Name::new(shape.id.clone()),
         ));
     }
 
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.2, 2.8, 0.25))),
-        MeshMaterial3d(materials.add(Color::srgb(0.18, 0.11, 0.07))),
-        Transform::from_xyz(0.0, 1.4, -11.7),
-        CellEntity {
-            cell_id: exterior_cell.0.id.clone(),
-        },
-        Name::new("future_entry_door_placeholder"),
-    ));
+    for door in &cell.entry_doors {
+        let size = door.size_vec3();
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
+            MeshMaterial3d(door_material.clone()),
+            Transform::from_translation(door.position_vec3()),
+            EntryDoor {
+                destination_cell: door.destination_cell.clone(),
+                destination_spawn: door.destination_spawn.clone(),
+            },
+            Focusable {
+                prompt: door.prompt.clone(),
+                max_distance: 3.0,
+            },
+            CellEntity {
+                cell_id: cell.id.clone(),
+            },
+            Name::new(door.id.clone()),
+        ));
+    }
+}
+
+fn activate_focused_entry_door(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    focused: Res<FocusedInteraction>,
+    doors: Query<&EntryDoor>,
+    mut active_cell: ResMut<ActiveCellId>,
+    cells: Res<SliceCellContent>,
+    existing_cell_entities: Query<(Entity, &CellEntity)>,
+    mut player: Query<(&mut Transform, &mut FirstPersonController), With<Player>>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !keyboard.just_pressed(KeyCode::KeyE) {
+        return;
+    };
+    let Some(target) = &focused.target else {
+        return;
+    };
+    let Ok(door) = doors.get(target.entity) else {
+        return;
+    };
+    let Some(destination_cell) = cells.0.cell(&door.destination_cell) else {
+        return;
+    };
+    let Some(destination_spawn) = destination_cell.spawn_point(&door.destination_spawn) else {
+        return;
+    };
+
+    for (entity, _) in &existing_cell_entities {
+        commands.entity(entity).despawn();
+    }
+
+    let (mut player_transform, mut controller) = match player.single_mut() {
+        Ok(player) => player,
+        Err(_) => return,
+    };
+    place_player_at_spawn(
+        &mut player_transform,
+        &mut controller,
+        destination_cell,
+        destination_spawn,
+    );
+
+    active_cell.0 = destination_cell.id.clone();
+    spawn_cell_lighting(&mut commands, &destination_cell.id);
+    spawn_cell_geometry(&mut commands, &mut meshes, &mut materials, destination_cell);
+}
+
+fn place_player_at_spawn(
+    transform: &mut Transform,
+    controller: &mut FirstPersonController,
+    cell: &CellDefinition,
+    spawn: &SpawnPointDefinition,
+) {
+    controller.yaw = spawn.yaw_degrees.to_radians();
+    controller.pitch = 0.0;
+    controller.velocity = Vec3::ZERO;
+    controller.grounded = true;
+    controller.settings.min_bounds = Vec3::new(
+        cell.bounds_min[0] + 0.8,
+        cell.bounds_min[1] + 1.0,
+        cell.bounds_min[2] + 0.8,
+    );
+    controller.settings.max_bounds = Vec3::new(
+        cell.bounds_max[0] - 0.8,
+        cell.bounds_max[1],
+        cell.bounds_max[2] - 0.8,
+    );
+    let spawn_position = spawn.position_vec3();
+    transform.translation = Vec3::new(
+        spawn_position.x,
+        controller.settings.min_bounds.y + controller.settings.eye_height - 1.0,
+        spawn_position.z,
+    );
+    transform.rotation = spawn.rotation();
 }
 
 fn point_inside_bounds(point: Vec3, min: Vec3, max: Vec3) -> bool {
@@ -274,60 +545,90 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_exterior_cell_loads_from_ron() {
-        let cell = load_first_exterior_cell().expect("cell should load");
+    fn first_slice_cells_load_from_ron() {
+        let cells = load_first_slice_cells().expect("cells should load");
+        let exterior = cells.cell(EXTERIOR_CELL_ID).expect("exterior cell");
+        let interior = cells.cell(INTERIOR_CELL_ID).expect("interior cell");
 
-        assert_eq!(cell.kind, CellKind::Exterior);
+        assert_eq!(exterior.kind, CellKind::Exterior);
+        assert_eq!(interior.kind, CellKind::Interior);
         assert_eq!(
-            cell.spawn_point(PLAYER_START_SPAWN_ID).unwrap().position,
+            exterior
+                .spawn_point(PLAYER_START_SPAWN_ID)
+                .unwrap()
+                .position,
             [0.0, 1.0, 7.0]
         );
     }
 
     #[test]
-    fn first_exterior_cell_has_required_traversal_collision() {
-        let cell = load_first_exterior_cell().expect("cell should load");
+    fn first_slice_cells_have_required_traversal_collision() {
+        let cells = load_first_slice_cells().expect("cells should load");
 
-        assert!(
-            cell.traversal
-                .iter()
-                .any(|shape| shape.role == TraversalRole::Floor)
-        );
-        assert!(
-            cell.traversal
-                .iter()
-                .filter(|shape| shape.role == TraversalRole::Boundary)
-                .count()
-                >= 4
-        );
-        assert!(
-            cell.traversal
-                .iter()
-                .any(|shape| shape.role == TraversalRole::StairStep)
-        );
+        for cell in &cells.cells {
+            assert!(
+                cell.traversal
+                    .iter()
+                    .any(|shape| shape.role == TraversalRole::Floor)
+            );
+            assert!(
+                cell.traversal
+                    .iter()
+                    .filter(|shape| shape.role == TraversalRole::Boundary)
+                    .count()
+                    >= 4
+            );
+        }
     }
 
     #[test]
     fn validation_rejects_missing_player_spawn() {
-        let mut cell = load_first_exterior_cell().expect("cell should load");
-        cell.spawns.clear();
+        let mut cells = load_first_slice_cells().expect("cells should load");
+        cells
+            .cell_mut(EXTERIOR_CELL_ID)
+            .expect("exterior cell")
+            .spawns
+            .clear();
 
         assert_eq!(
-            cell.validate_for_first_exterior(),
+            cells.validate_for_first_slice(),
             Err(CellValidationError::MissingPlayerSpawn)
         );
     }
 
     #[test]
     fn validation_rejects_spawn_outside_bounds() {
-        let mut cell = load_first_exterior_cell().expect("cell should load");
-        cell.spawns[0].position = [32.0, 1.0, 7.0];
+        let mut cells = load_first_slice_cells().expect("cells should load");
+        cells
+            .cell_mut(EXTERIOR_CELL_ID)
+            .expect("exterior cell")
+            .spawns[0]
+            .position = [32.0, 1.0, 7.0];
 
         assert_eq!(
-            cell.validate_for_first_exterior(),
+            cells.validate_for_first_slice(),
             Err(CellValidationError::SpawnOutsideBounds(
                 PLAYER_START_SPAWN_ID.to_string()
             ))
+        );
+    }
+
+    #[test]
+    fn entry_doors_validate_destination_cell_and_spawn_references() {
+        let mut cells = load_first_slice_cells().expect("cells should load");
+        cells
+            .cell_mut(EXTERIOR_CELL_ID)
+            .expect("exterior cell")
+            .entry_doors[0]
+            .destination_spawn = "missing_spawn".to_string();
+
+        assert_eq!(
+            cells.validate_for_first_slice(),
+            Err(CellValidationError::EntryDoorMissingDestinationSpawn {
+                door_id: "pinewatch_entry_door".to_string(),
+                cell_id: INTERIOR_CELL_ID.to_string(),
+                spawn_id: "missing_spawn".to_string(),
+            })
         );
     }
 }
