@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use crate::{
     interaction::{Focusable, FocusedInteraction, InteractionSet},
+    inventory::{ContainerInventory, ItemStack, LootableContainer},
     player::{FirstPersonController, Player},
 };
 
@@ -60,6 +61,7 @@ const FIRST_SLICE_CELLS_RON: &str = r#"
                     destination_spawn: "interior_entry_spawn",
                 ),
             ],
+            lootable_containers: [],
         ),
         (
             id: "pinewatch_burrow",
@@ -87,6 +89,29 @@ const FIRST_SLICE_CELLS_RON: &str = r#"
                     source_cell: "pinewatch_burrow",
                     destination_cell: "pinewatch_exterior",
                     destination_spawn: "exterior_return_spawn",
+                ),
+            ],
+            lootable_containers: [
+                (
+                    id: "burrow_supplies_chest",
+                    prompt: "Loot Burrow Supplies",
+                    position: (2.7, 0.45, -4.8),
+                    size: (1.2, 0.7, 0.8),
+                    gold: 18,
+                    stacks: [
+                        (
+                            item_id: "barrow_key",
+                            display_name: "Barrow Key",
+                            quantity: 1,
+                            weight_each: 0.1,
+                        ),
+                        (
+                            item_id: "health_potion",
+                            display_name: "Health Potion",
+                            quantity: 2,
+                            weight_each: 0.5,
+                        ),
+                    ],
                 ),
             ],
         ),
@@ -194,6 +219,7 @@ pub struct CellDefinition {
     pub spawns: Vec<SpawnPointDefinition>,
     pub traversal: Vec<TraversalBoxDefinition>,
     pub entry_doors: Vec<EntryDoorDefinition>,
+    pub lootable_containers: Vec<LootableContainerDefinition>,
 }
 
 impl CellDefinition {
@@ -240,6 +266,14 @@ impl CellDefinition {
         for spawn in &self.spawns {
             if !point_inside_bounds(vec3_from_array(spawn.position), bounds_min, bounds_max) {
                 return Err(CellValidationError::SpawnOutsideBounds(spawn.id.clone()));
+            }
+        }
+
+        for container in &self.lootable_containers {
+            if !point_inside_bounds(container.position_vec3(), bounds_min, bounds_max) {
+                return Err(CellValidationError::LootableContainerOutsideBounds(
+                    container.id.clone(),
+                ));
             }
         }
 
@@ -309,6 +343,26 @@ impl EntryDoorDefinition {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct LootableContainerDefinition {
+    pub id: String,
+    pub prompt: String,
+    pub position: [f32; 3],
+    pub size: [f32; 3],
+    pub gold: u32,
+    pub stacks: Vec<ItemStack>,
+}
+
+impl LootableContainerDefinition {
+    pub fn position_vec3(&self) -> Vec3 {
+        vec3_from_array(self.position)
+    }
+
+    pub fn size_vec3(&self) -> Vec3 {
+        vec3_from_array(self.size)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum TraversalRole {
     Floor,
@@ -343,6 +397,7 @@ pub enum CellValidationError {
         cell_id: String,
         spawn_id: String,
     },
+    LootableContainerOutsideBounds(String),
 }
 
 pub fn load_first_slice_cells() -> Result<SliceCellSet, String> {
@@ -405,6 +460,7 @@ fn spawn_cell_geometry(
     let stone_material = materials.add(Color::srgb(0.34, 0.34, 0.31));
     let timber_material = materials.add(Color::srgb(0.29, 0.19, 0.12));
     let door_material = materials.add(Color::srgb(0.18, 0.11, 0.07));
+    let container_material = materials.add(Color::srgb(0.42, 0.27, 0.12));
 
     for shape in &cell.traversal {
         let size = shape.size_vec3();
@@ -446,6 +502,31 @@ fn spawn_cell_geometry(
                 cell_id: cell.id.clone(),
             },
             Name::new(door.id.clone()),
+        ));
+    }
+
+    for container in &cell.lootable_containers {
+        let size = container.size_vec3();
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
+            MeshMaterial3d(container_material.clone()),
+            Transform::from_translation(container.position_vec3()),
+            LootableContainer {
+                container_id: container.id.clone(),
+            },
+            ContainerInventory {
+                gold: container.gold,
+                stacks: container.stacks.clone(),
+                opened: false,
+            },
+            Focusable {
+                prompt: container.prompt.clone(),
+                max_distance: 3.0,
+            },
+            CellEntity {
+                cell_id: cell.id.clone(),
+            },
+            Name::new(container.id.clone()),
         ));
     }
 }
@@ -579,6 +660,20 @@ mod tests {
                     >= 4
             );
         }
+    }
+
+    #[test]
+    fn interior_cell_contains_lootable_container_with_item_stacks() {
+        let cells = load_first_slice_cells().expect("cells should load");
+        let interior = cells.cell(INTERIOR_CELL_ID).expect("interior cell");
+
+        assert_eq!(interior.lootable_containers.len(), 1);
+        let container = &interior.lootable_containers[0];
+        assert_eq!(container.prompt, "Loot Burrow Supplies");
+        assert_eq!(container.gold, 18);
+        assert!(container.stacks.iter().any(|stack| {
+            stack.item_id == "barrow_key" && stack.quantity == 1 && stack.weight_each == 0.1
+        }));
     }
 
     #[test]

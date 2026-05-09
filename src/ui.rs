@@ -1,6 +1,9 @@
 use bevy::prelude::*;
 
-use crate::interaction::{FocusedInteraction, InteractionSet};
+use crate::{
+    interaction::{FocusedInteraction, InteractionSet},
+    inventory::{LootTransferUi, PlayerInventory},
+};
 
 pub struct GameUiPlugin;
 
@@ -8,13 +11,23 @@ impl Plugin for GameUiPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_playable_ui).add_systems(
             Update,
-            update_interaction_prompt.after(InteractionSet::FocusUpdate),
+            (
+                update_interaction_prompt.after(InteractionSet::FocusUpdate),
+                update_inventory_panel,
+                update_loot_transfer_panel,
+            ),
         );
     }
 }
 
 #[derive(Component)]
 struct InteractionPromptText;
+
+#[derive(Component)]
+struct InventoryPanelText;
+
+#[derive(Component)]
+struct LootTransferText;
 
 fn spawn_playable_ui(mut commands: Commands) {
     commands.spawn((
@@ -47,6 +60,38 @@ fn spawn_playable_ui(mut commands: Commands) {
         },
         InteractionPromptText,
     ));
+
+    commands.spawn((
+        Text::new(""),
+        TextFont {
+            font_size: 18.0,
+            ..default()
+        },
+        TextColor(Color::srgb(0.9, 0.93, 0.86)),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(18.0),
+            bottom: Val::Px(18.0),
+            ..default()
+        },
+        InventoryPanelText,
+    ));
+
+    commands.spawn((
+        Text::new(""),
+        TextFont {
+            font_size: 18.0,
+            ..default()
+        },
+        TextColor(Color::srgb(0.95, 0.83, 0.56)),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(50.0),
+            bottom: Val::Px(56.0),
+            ..default()
+        },
+        LootTransferText,
+    ));
 }
 
 fn update_interaction_prompt(
@@ -62,4 +107,44 @@ fn update_interaction_prompt(
         .map(|prompt| format!("E - {prompt}"))
         .unwrap_or_default();
     **prompt_text = next;
+}
+
+fn update_inventory_panel(
+    inventory: Res<PlayerInventory>,
+    mut panels: Query<&mut Text, With<InventoryPanelText>>,
+) {
+    let Ok(mut panel_text) = panels.single_mut() else {
+        return;
+    };
+
+    let carried_items = if inventory.stacks.is_empty() {
+        "no loose items".to_string()
+    } else {
+        inventory
+            .stacks
+            .iter()
+            .map(|stack| format!("{} x{}", stack.display_name, stack.quantity))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    **panel_text = format!(
+        "Health 100  Stamina 100\nGold {}  Weight {:.1}\nWeapon: {}  Damage {}\nItems: {}",
+        inventory.gold,
+        inventory.total_weight(),
+        inventory.equipped_weapon.display_name,
+        inventory.equipped_weapon.damage,
+        carried_items,
+    );
+}
+
+fn update_loot_transfer_panel(
+    loot_ui: Res<LootTransferUi>,
+    mut panels: Query<&mut Text, With<LootTransferText>>,
+) {
+    let Ok(mut panel_text) = panels.single_mut() else {
+        return;
+    };
+
+    **panel_text = loot_ui.last_transfer_summary.clone().unwrap_or_default();
 }
