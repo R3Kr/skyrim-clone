@@ -3,8 +3,10 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::{
+    combat::Health,
     interaction::{Focusable, FocusedInteraction, InteractionSet},
     inventory::{ContainerInventory, ItemStack, LootableContainer},
+    npc::{HostileNpc, HostileNpcAttackTimer},
     player::{FirstPersonController, Player},
 };
 
@@ -62,6 +64,7 @@ const FIRST_SLICE_CELLS_RON: &str = r#"
                 ),
             ],
             lootable_containers: [],
+            hostile_npcs: [],
         ),
         (
             id: "pinewatch_burrow",
@@ -110,6 +113,28 @@ const FIRST_SLICE_CELLS_RON: &str = r#"
                             display_name: "Health Potion",
                             quantity: 2,
                             weight_each: 0.5,
+                        ),
+                    ],
+                ),
+            ],
+            hostile_npcs: [
+                (
+                    id: "pinewatch_burrow_bandit",
+                    display_name: "Burrow Bandit",
+                    loot_prompt: "Loot Burrow Bandit",
+                    position: (0.0, 1.0, -4.6),
+                    size: (0.75, 1.8, 0.55),
+                    health: 24,
+                    attack_damage: 10,
+                    attack_range: 1.9,
+                    attack_interval_secs: 1.2,
+                    loot_gold: 6,
+                    loot_stacks: [
+                        (
+                            item_id: "bandit_token",
+                            display_name: "Bandit Token",
+                            quantity: 1,
+                            weight_each: 0.1,
                         ),
                     ],
                 ),
@@ -220,6 +245,7 @@ pub struct CellDefinition {
     pub traversal: Vec<TraversalBoxDefinition>,
     pub entry_doors: Vec<EntryDoorDefinition>,
     pub lootable_containers: Vec<LootableContainerDefinition>,
+    pub hostile_npcs: Vec<HostileNpcDefinition>,
 }
 
 impl CellDefinition {
@@ -274,6 +300,12 @@ impl CellDefinition {
                 return Err(CellValidationError::LootableContainerOutsideBounds(
                     container.id.clone(),
                 ));
+            }
+        }
+
+        for npc in &self.hostile_npcs {
+            if !point_inside_bounds(npc.position_vec3(), bounds_min, bounds_max) {
+                return Err(CellValidationError::HostileNpcOutsideBounds(npc.id.clone()));
             }
         }
 
@@ -363,6 +395,31 @@ impl LootableContainerDefinition {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct HostileNpcDefinition {
+    pub id: String,
+    pub display_name: String,
+    pub loot_prompt: String,
+    pub position: [f32; 3],
+    pub size: [f32; 3],
+    pub health: u32,
+    pub attack_damage: u32,
+    pub attack_range: f32,
+    pub attack_interval_secs: f32,
+    pub loot_gold: u32,
+    pub loot_stacks: Vec<ItemStack>,
+}
+
+impl HostileNpcDefinition {
+    pub fn position_vec3(&self) -> Vec3 {
+        vec3_from_array(self.position)
+    }
+
+    pub fn size_vec3(&self) -> Vec3 {
+        vec3_from_array(self.size)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum TraversalRole {
     Floor,
@@ -398,6 +455,7 @@ pub enum CellValidationError {
         spawn_id: String,
     },
     LootableContainerOutsideBounds(String),
+    HostileNpcOutsideBounds(String),
 }
 
 pub fn load_first_slice_cells() -> Result<SliceCellSet, String> {
@@ -461,6 +519,7 @@ fn spawn_cell_geometry(
     let timber_material = materials.add(Color::srgb(0.29, 0.19, 0.12));
     let door_material = materials.add(Color::srgb(0.18, 0.11, 0.07));
     let container_material = materials.add(Color::srgb(0.42, 0.27, 0.12));
+    let hostile_npc_material = materials.add(Color::srgb(0.55, 0.1, 0.08));
 
     for shape in &cell.traversal {
         let size = shape.size_vec3();
@@ -527,6 +586,33 @@ fn spawn_cell_geometry(
                 cell_id: cell.id.clone(),
             },
             Name::new(container.id.clone()),
+        ));
+    }
+
+    for npc in &cell.hostile_npcs {
+        let size = npc.size_vec3();
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
+            MeshMaterial3d(hostile_npc_material.clone()),
+            Transform::from_translation(npc.position_vec3()),
+            HostileNpc {
+                npc_id: npc.id.clone(),
+                display_name: npc.display_name.clone(),
+                loot_prompt: npc.loot_prompt.clone(),
+                attack_damage: npc.attack_damage,
+                attack_range: npc.attack_range,
+                loot_gold: npc.loot_gold,
+                loot_stacks: npc.loot_stacks.clone(),
+            },
+            HostileNpcAttackTimer(Timer::from_seconds(
+                npc.attack_interval_secs,
+                TimerMode::Repeating,
+            )),
+            Health::new(npc.health),
+            CellEntity {
+                cell_id: cell.id.clone(),
+            },
+            Name::new(npc.id.clone()),
         ));
     }
 }
@@ -674,6 +760,20 @@ mod tests {
         assert!(container.stacks.iter().any(|stack| {
             stack.item_id == "barrow_key" && stack.quantity == 1 && stack.weight_each == 0.1
         }));
+    }
+
+    #[test]
+    fn interior_cell_contains_one_hostile_npc_with_combat_stats() {
+        let cells = load_first_slice_cells().expect("cells should load");
+        let interior = cells.cell(INTERIOR_CELL_ID).expect("interior cell");
+
+        assert_eq!(interior.hostile_npcs.len(), 1);
+        let npc = &interior.hostile_npcs[0];
+        assert_eq!(npc.display_name, "Burrow Bandit");
+        assert_eq!(npc.health, 24);
+        assert_eq!(npc.attack_damage, 10);
+        assert!(npc.attack_range <= 2.0);
+        assert_eq!(npc.loot_prompt, "Loot Burrow Bandit");
     }
 
     #[test]

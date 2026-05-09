@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    combat::PlayerCombatState,
     interaction::{FocusedInteraction, InteractionSet},
     inventory::{LootTransferUi, PlayerInventory},
 };
@@ -111,6 +112,7 @@ fn update_interaction_prompt(
 
 fn update_inventory_panel(
     inventory: Res<PlayerInventory>,
+    combat: Res<PlayerCombatState>,
     mut panels: Query<&mut Text, With<InventoryPanelText>>,
 ) {
     let Ok(mut panel_text) = panels.single_mut() else {
@@ -129,7 +131,12 @@ fn update_inventory_panel(
     };
 
     **panel_text = format!(
-        "Health 100  Stamina 100\nGold {}  Weight {:.1}\nWeapon: {}  Damage {}\nItems: {}",
+        "Health {}/{}  Stamina {}/{}{}\nGold {}  Weight {:.1}\nWeapon: {}  Damage {}\nItems: {}",
+        combat.health,
+        combat.max_health,
+        combat.stamina,
+        combat.max_stamina,
+        if combat.blocking { "  Blocking" } else { "" },
         inventory.gold,
         inventory.total_weight(),
         inventory.equipped_weapon.display_name,
@@ -140,11 +147,19 @@ fn update_inventory_panel(
 
 fn update_loot_transfer_panel(
     loot_ui: Res<LootTransferUi>,
+    combat: Res<PlayerCombatState>,
     mut panels: Query<&mut Text, With<LootTransferText>>,
 ) {
     let Ok(mut panel_text) = panels.single_mut() else {
         return;
     };
 
-    **panel_text = loot_ui.last_transfer_summary.clone().unwrap_or_default();
+    **panel_text = [
+        combat.last_feedback.clone(),
+        loot_ui.last_transfer_summary.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n");
 }
