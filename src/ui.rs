@@ -4,6 +4,7 @@ use crate::{
     combat::PlayerCombatState,
     interaction::{FocusedInteraction, InteractionSet},
     inventory::{LootTransferUi, PlayerInventory},
+    quest::{LinearQuestState, QuestSet},
 };
 
 pub struct GameUiPlugin;
@@ -14,7 +15,7 @@ impl Plugin for GameUiPlugin {
             Update,
             (
                 update_interaction_prompt.after(InteractionSet::FocusUpdate),
-                update_inventory_panel,
+                update_inventory_panel.after(QuestSet::Progress),
                 update_loot_transfer_panel,
             ),
         );
@@ -113,6 +114,7 @@ fn update_interaction_prompt(
 fn update_inventory_panel(
     inventory: Res<PlayerInventory>,
     combat: Res<PlayerCombatState>,
+    quest: Res<LinearQuestState>,
     mut panels: Query<&mut Text, With<InventoryPanelText>>,
 ) {
     let Ok(mut panel_text) = panels.single_mut() else {
@@ -130,8 +132,11 @@ fn update_inventory_panel(
             .join(", ")
     };
 
+    let active_objective = quest.stage.active_objective().unwrap_or("Quest Complete");
+
     **panel_text = format!(
-        "Health {}/{}  Stamina {}/{}{}\nGold {}  Weight {:.1}\nWeapon: {}  Damage {}\nItems: {}",
+        "Objective: {}\nHealth {}/{}  Stamina {}/{}{}\nGold {}  Weight {:.1}\nWeapon: {}  Damage {}\nItems: {}",
+        active_objective,
         combat.health,
         combat.max_health,
         combat.stamina,
