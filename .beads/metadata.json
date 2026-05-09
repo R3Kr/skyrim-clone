@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "skyrim_clone",
+  "project_id": "5af38226-f1a0-402d-8b27-660e030cbeee"
+}
