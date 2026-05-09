@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::{
     interaction::Focusable,
     inventory::{ContainerInventory, LootableContainer, PlayerInventory},
-    npc::{HostileNpc, HostileNpcAttackTimer},
+    npc::{HostileBehavior, HostileBehaviorState, HostileNpc, HostileNpcAttackTimer},
     player::Player,
 };
 
@@ -212,14 +212,26 @@ fn hostile_npc_attack_player(
     rules: Res<MeleeCombatRules>,
     mut player_combat: ResMut<PlayerCombatState>,
     player: Query<&GlobalTransform, With<Player>>,
-    mut npcs: Query<(&GlobalTransform, &HostileNpc, &mut HostileNpcAttackTimer), Without<Defeated>>,
+    mut npcs: Query<
+        (
+            &GlobalTransform,
+            &HostileNpc,
+            &HostileBehavior,
+            &mut HostileNpcAttackTimer,
+        ),
+        Without<Defeated>,
+    >,
 ) {
     let Ok(player_transform) = player.single() else {
         return;
     };
     let player_position = player_transform.translation();
 
-    for (npc_transform, npc, mut attack_timer) in &mut npcs {
+    for (npc_transform, npc, behavior, mut attack_timer) in &mut npcs {
+        if behavior.state != HostileBehaviorState::Attacking {
+            continue;
+        }
+
         attack_timer.0.tick(time.delta());
         if !attack_timer.0.just_finished()
             || player_position.distance(npc_transform.translation()) > npc.attack_range

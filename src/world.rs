@@ -6,7 +6,7 @@ use crate::{
     combat::Health,
     interaction::{Focusable, FocusedInteraction, InteractionSet},
     inventory::{ContainerInventory, ItemStack, LootableContainer},
-    npc::{HostileNpc, HostileNpcAttackTimer},
+    npc::{HostileBehavior, HostileBehaviorState, HostileNpc, HostileNpcAttackTimer},
     player::{FirstPersonController, Player},
 };
 
@@ -128,6 +128,10 @@ const FIRST_SLICE_CELLS_RON: &str = r#"
                     attack_damage: 10,
                     attack_range: 1.9,
                     attack_interval_secs: 1.2,
+                    detection_range: 7.0,
+                    leash_radius: 8.0,
+                    chase_speed: 2.6,
+                    min_sight_alignment: 0.2,
                     loot_gold: 6,
                     loot_stacks: [
                         (
@@ -406,6 +410,10 @@ pub struct HostileNpcDefinition {
     pub attack_damage: u32,
     pub attack_range: f32,
     pub attack_interval_secs: f32,
+    pub detection_range: f32,
+    pub leash_radius: f32,
+    pub chase_speed: f32,
+    pub min_sight_alignment: f32,
     pub loot_gold: u32,
     pub loot_stacks: Vec<ItemStack>,
 }
@@ -594,7 +602,8 @@ fn spawn_cell_geometry(
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
             MeshMaterial3d(hostile_npc_material.clone()),
-            Transform::from_translation(npc.position_vec3()),
+            Transform::from_translation(npc.position_vec3())
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
             HostileNpc {
                 npc_id: npc.id.clone(),
                 display_name: npc.display_name.clone(),
@@ -603,6 +612,14 @@ fn spawn_cell_geometry(
                 attack_range: npc.attack_range,
                 loot_gold: npc.loot_gold,
                 loot_stacks: npc.loot_stacks.clone(),
+            },
+            HostileBehavior {
+                state: HostileBehaviorState::Idle,
+                spawn_position: npc.position_vec3(),
+                detection_range: npc.detection_range,
+                leash_radius: npc.leash_radius,
+                chase_speed: npc.chase_speed,
+                min_sight_alignment: npc.min_sight_alignment,
             },
             HostileNpcAttackTimer(Timer::from_seconds(
                 npc.attack_interval_secs,
@@ -773,6 +790,9 @@ mod tests {
         assert_eq!(npc.health, 24);
         assert_eq!(npc.attack_damage, 10);
         assert!(npc.attack_range <= 2.0);
+        assert!(npc.detection_range > npc.attack_range);
+        assert!(npc.leash_radius > npc.detection_range);
+        assert!(npc.chase_speed > 0.0);
         assert_eq!(npc.loot_prompt, "Loot Burrow Bandit");
     }
 
